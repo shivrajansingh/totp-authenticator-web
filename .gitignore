@@ -1,0 +1,21 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local database files and logs
+database/*.sqlite
+database/*.sqlite-*
+*.log
+
+# Dependencies and build output (root-level only; public/js/vendor is tracked source)
+node_modules/
+/vendor/
+/build/
+/dist/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

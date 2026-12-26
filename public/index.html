@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TOTP Authenticator Web</title>
+    <meta name="description" content="TOTP Authenticator Web: generate RFC 6238 time-based one-time passwords, enroll accounts with QR codes and verify codes.">
+    <meta name="theme-color" content="#1d4ed8">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/images/icons/icon-192x192.png">
+    <link rel="stylesheet" href="/css/app.css">
+    <script src="/js/api.js" defer></script>
+    <script src="/js/vendor/qrcode.js" defer></script>
+    <script src="/js/app.js" defer></script>
+</head>
+<body>
+    <header class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="/" aria-label="TOTP Authenticator Web home">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="10" width="16" height="11" rx="2"></rect>
+                        <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+                        <circle cx="12" cy="15.5" r="1.5" fill="currentColor" stroke="none"></circle>
+                    </svg>
+                </span>
+                <span class="brand-text">
+                    <strong>TOTP Authenticator Web</strong>
+                    <small>RFC 6238 one-time codes</small>
+                </span>
+            </a>
+            <div id="user-area" class="user-area" hidden>
+                <span id="user-chip" class="user-chip"></span>
+                <button id="logout-button" class="btn btn-ghost btn-sm" type="button">Sign out</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="page">
+        <noscript>
+            <p class="banner banner-error">TOTP Authenticator Web needs JavaScript enabled to generate and verify codes.</p>
+        </noscript>
+
+        <section id="auth-view" class="auth" hidden aria-labelledby="auth-heading">
+            <div class="auth-intro">
+                <p class="eyebrow">Time-based one-time passwords</p>
+                <h1 id="auth-heading">Your TOTP codes, encrypted at rest.</h1>
+                <p>Keep your authenticator accounts in one place, enroll new devices with a QR code, and verify codes against RFC 6238. Shared secrets are encrypted on the server and never stored in plain text.</p>
+            </div>
+
+            <div class="card auth-card">
+                <div class="tabs" role="tablist" aria-label="Authentication">
+                    <button id="tab-login" class="tab is-active" type="button" role="tab" aria-selected="true" aria-controls="login-form">Sign in</button>
+                    <button id="tab-register" class="tab" type="button" role="tab" aria-selected="false" aria-controls="register-form">Create account</button>
+                </div>
+
+                <form id="login-form" class="form" novalidate>
+                    <h2>Welcome back</h2>
+                    <label class="field">
+                        <span>Email</span>
+                        <input id="login-email" name="email" type="email" autocomplete="username" required>
+                    </label>
+                    <label class="field">
+                        <span>Password</span>
+                        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+                    </label>
+                    <p id="login-error" class="form-message error" role="alert" hidden></p>
+                    <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+                    <p class="form-hint">Evaluating locally? Run the demo seed, then sign in with the demo credentials described in the README.</p>
+                </form>
+
+                <form id="register-form" class="form" hidden novalidate>
+                    <h2>Create your vault</h2>
+                    <label class="field">
+                        <span>Name</span>
+                        <input id="register-name" name="name" type="text" autocomplete="name" maxlength="80" required>
+                    </label>
+                    <label class="field">
+                        <span>Email</span>
+                        <input id="register-email" name="email" type="email" autocomplete="email" required>
+                    </label>
+                    <label class="field">
+                        <span>Password</span>
+                        <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required>
+                        <small>At least 10 characters. Use a unique passphrase you do not reuse elsewhere.</small>
+                    </label>
+                    <p id="register-error" class="form-message error" role="alert" hidden></p>
+                    <button class="btn btn-primary btn-block" type="submit">Create account</button>
+                </form>
+            </div>
+        </section>
+
+        <section id="app-view" class="vault" hidden aria-labelledby="vault-heading">
+            <div class="vault-head">
+                <div>
+                    <h1 id="vault-heading">Your accounts</h1>
+                    <p id="vault-summary" class="muted"></p>
+                </div>
+                <div class="vault-actions">
+                    <button id="export-button" class="btn btn-ghost" type="button">Export JSON</button>
+                    <button id="add-button" class="btn btn-primary" type="button">Add account</button>
+                </div>
+            </div>
+
+            <p id="vault-message" class="banner" role="status" hidden></p>
+
+            <div id="accounts-grid" class="accounts-grid"></div>
+
+            <div id="empty-state" class="empty-state card" hidden>
+                <h2>No accounts yet</h2>
+                <p>Add a TOTP account with an existing setup key, or let the app generate a fresh secret and show you a QR code to scan with any TOTP-compatible authenticator app.</p>
+                <button id="empty-add-button" class="btn btn-primary" type="button">Add your first account</button>
+            </div>
+        </section>
+    </main>
+
+    <template id="account-template">
+        <article class="account-card">
+            <div class="account-head">
+                <div class="account-id">
+                    <span class="issuer" data-field="issuer" hidden></span>
+                    <h3 class="account-name" data-field="name"></h3>
+                </div>
+                <div class="account-actions">
+                    <button type="button" class="btn btn-ghost btn-xs" data-action="qr">QR</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-action="verify">Verify</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-action="edit">Rename</button>
+                    <button type="button" class="btn btn-ghost btn-xs btn-danger" data-action="delete">Delete</button>
+                </div>
+            </div>
+            <button type="button" class="code-button" data-action="copy" title="Click to copy the current code">
+                <span class="code" data-field="code"></span>
+            </button>
+            <p class="account-note" data-field="note" hidden></p>
+            <div class="countdown-row">
+                <span class="countdown-label" data-field="countdown"></span>
+                <span class="code-meta" data-field="meta"></span>
+            </div>
+            <div class="countdown" aria-hidden="true"><span class="countdown-bar" data-field="bar"></span></div>
+        </article>
+    </template>
+
+    <dialog id="qr-dialog" class="dialog" aria-labelledby="qr-title">
+        <div class="dialog-head">
+            <h2 id="qr-title">Scan to enroll</h2>
+            <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog">&times;</button>
+        </div>
+        <div class="qr-layout">
+            <div class="qr-box">
+                <img id="qr-image" alt="QR code containing the otpauth enrollment URI" width="220" height="220">
+            </div>
+            <div class="qr-details">
+                <p id="qr-account" class="qr-account"></p>
+                <div class="kv">
+                    <span class="kv-label">Setup key</span>
+                    <code id="qr-secret" class="kv-value"></code>
+                </div>
+                <div class="kv">
+                    <span class="kv-label">Enrollment URI</span>
+                    <code id="qr-uri" class="kv-value kv-uri"></code>
+                </div>
+            </div>
+        </div>
+        <p class="form-hint">Scan the QR code with any TOTP-compatible app (for example Google Authenticator, Aegis or 1Password), or enter the setup key manually. Anyone holding this key can generate your codes, so keep it private.</p>
+        <div class="dialog-actions">
+            <button class="btn btn-primary" type="button" data-close-dialog>Done</button>
+        </div>
+    </dialog>
+
+    <dialog id="add-dialog" class="dialog" aria-labelledby="add-title">
+        <form id="add-form" class="form" novalidate>
+            <div class="dialog-head">
+                <h2 id="add-title">Add account</h2>
+                <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog">&times;</button>
+            </div>
+            <label class="field">
+                <span>Account name</span>
+                <input id="add-name" type="text" maxlength="80" placeholder="alex@example.com" autocomplete="off" required>
+            </label>
+            <label class="field">
+                <span>Issuer <em>(optional)</em></span>
+                <input id="add-issuer" type="text" maxlength="80" placeholder="Example Mail" autocomplete="off">
+            </label>
+            <label class="field">
+                <span>Setup key <em>(optional)</em></span>
+                <input id="add-secret" class="mono" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Leave empty to generate a secure secret">
+                <small>Base32, 16-128 characters (A-Z and 2-7). Leave empty and the app generates a random 160-bit secret for you.</small>
+            </label>
+            <div class="field-row">
+                <label class="field">
+                    <span>Digits</span>
+                    <select id="add-digits">
+                        <option value="6" selected>6</option>
+                        <option value="8">8</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Period</span>
+                    <select id="add-period">
+                        <option value="30" selected>30 s</option>
+                        <option value="60">60 s</option>
+                        <option value="15">15 s</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Algorithm</span>
+                    <select id="add-algorithm">
+                        <option value="SHA1" selected>SHA-1</option>
+                        <option value="SHA256">SHA-256</option>
+                        <option value="SHA512">SHA-512</option>
+                    </select>
+                </label>
+            </div>
+            <p id="add-error" class="form-message error" role="alert" hidden></p>
+            <div class="dialog-actions">
+                <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+                <button class="btn btn-primary" type="submit">Add account</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="verify-dialog" class="dialog dialog-small" aria-labelledby="verify-title">
+        <form id="verify-form" class="form" novalidate>
+            <div class="dialog-head">
+                <h2 id="verify-title">Verify a code</h2>
+                <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog">&times;</button>
+            </div>
+            <p id="verify-description" class="muted"></p>
+            <label class="field">
+                <span>One-time code</span>
+                <input id="verify-code" class="mono code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="123 456" required>
+            </label>
+            <p id="verify-result" class="form-message" role="status" hidden></p>
+            <div class="dialog-actions">
+                <button class="btn btn-ghost" type="button" data-close-dialog>Close</button>
+                <button class="btn btn-primary" type="submit">Verify</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="edit-dialog" class="dialog dialog-small" aria-labelledby="edit-title">
+        <form id="edit-form" class="form" novalidate>
+            <div class="dialog-head">
+                <h2 id="edit-title">Rename account</h2>
+                <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog">&times;</button>
+            </div>
+            <label class="field">
+                <span>Account name</span>
+                <input id="edit-name" type="text" maxlength="80" autocomplete="off" required>
+            </label>
+            <label class="field">
+                <span>Issuer <em>(optional)</em></span>
+                <input id="edit-issuer" type="text" maxlength="80" autocomplete="off">
+            </label>
+            <p id="edit-error" class="form-message error" role="alert" hidden></p>
+            <div class="dialog-actions">
+                <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+                <button class="btn btn-primary" type="submit">Save changes</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="dialog dialog-small" aria-labelledby="confirm-title">
+        <div class="dialog-head">
+            <h2 id="confirm-title">Delete account?</h2>
+            <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog">&times;</button>
+        </div>
+        <p id="confirm-text" class="muted"></p>
+        <div class="dialog-actions">
+            <button class="btn btn-ghost" type="button" data-close-dialog>Cancel</button>
+            <button id="confirm-delete-button" class="btn btn-danger-solid" type="button">Delete account</button>
+        </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
